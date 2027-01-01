@@ -71,7 +71,10 @@ function translateBatch(groups, offset) {
       clearTimeout(timer);
       if (err || !res || Number(res.status)<200 || Number(res.status)>=300) return reject(err || new Error("DeepL HTTP "+(res&&res.status)));
       try {
-        const parsed=JSON.parse(data);
+        // Loon builds may provide HTTPClient response data as either a string
+        // or an already-decoded object. Accept both forms before validating.
+        const payload=(data===undefined || data===null) && res ? res.body : data;
+        const parsed=typeof payload==="string" ? JSON.parse(payload) : payload;
         const translated=(parsed.translations||[]).map(x=>String(x.text||"").trim());
         if (translated.length!==groups.length || translated.some(x=>!x)) return reject(new Error("DeepL incomplete response"));
         resolve(translated);
