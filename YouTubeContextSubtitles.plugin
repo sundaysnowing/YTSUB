@@ -7,12 +7,5 @@
 [Script]
 http-response ^https?:\/\/(www|m)\.youtube\.com\/api\/timedtext script-path=https://raw.githubusercontent.com/sundaysnowing/YTSUB/main/YouTubeContextSubtitles.js,requires-body=true,binary-body-mode=false,timeout=30,tag=YT Context Subtitles
 
-[Argument]
-key = tl
-type = input
-defaultValue = zh-Hans
-label = 目标语言
-desc = zh-Hans 简体中文 / zh-Hant 繁体 / ja 日文 / ko 韩文
-
-[MITM]
+[MitM]
 hostname = www.youtube.com, m.youtube.com
