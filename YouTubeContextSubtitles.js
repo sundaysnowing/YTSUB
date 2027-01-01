@@ -13,9 +13,15 @@ function targetLanguage(value) {
   if(m) { try { return decodeURIComponent(m[1]); } catch(_) { return m[1]; } }
   return s || "zh-Hans";
 }
-const TARGET = targetLanguage(rawArg);
 const requestUrl = typeof $request === "undefined" ? "" : String($request.url || "");
-const IS_TRANSLATED_CAPTION = /(?:\?|&)subtype=Translate(?:&|$)/i.test(requestUrl);
+function urlParam(url, name) {
+  const match=String(url||"").match(new RegExp("(?:[?&])"+name+"=([^&]+)","i"));
+  if(!match) return "";
+  try { return decodeURIComponent(match[1].replace(/\+/g," ")); } catch(_) { return match[1]; }
+}
+const urlTarget = urlParam(requestUrl,"tlang") || urlParam(requestUrl,"tl");
+const TARGET = targetLanguage(rawArg || urlTarget || "zh-Hans");
+const IS_TRANSLATED_CAPTION = /(?:[?&]subtype=Translate(?:&|$)|[?&]tlang=[^&]+)/i.test(requestUrl);
 const MAX_CHARS = 180;
 const MAX_MS = 10000;
 const PAUSE_MS = 1000;
