@@ -5,7 +5,7 @@
 #!loon_version=3.5.1
 
 [Script]
-http-response ^https?:\/\/(www|m)\.youtube\.com\/api\/timedtext script-path=https://raw.githubusercontent.com/sundaysnowing/YTSUB/main/YouTubeContextSubtitles.js,requires-body=true,binary-body-mode=false,timeout=30,tag=YT Context Subtitles
+http-response ^https?:\/\/(www|m)\.youtube\.com\/api\/timedtext\?.*subtype=Translate script-path=https://raw.githubusercontent.com/sundaysnowing/YTSUB/main/YouTubeContextSubtitles.js,requires-body=true,binary-body-mode=false,timeout=30,tag=YT Context Subtitles
 
-[MitM]
+[MITM]
 hostname = www.youtube.com, m.youtube.com
