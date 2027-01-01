@@ -1,9 +1,8 @@
 /*
  * YouTube Context Subtitles
- * Groups short adjacent timed-text cues before translation, then keeps each
- * translation aligned to the combined caption interval. JSON3 and XML timed
- * text are supported. If parsing or translation fails, the original response
- * is returned unchanged.
+ * Splits complete auto-caption text on sentence/clause boundaries, then groups
+ * nearby natural units before translation. JSON3 and XML timed text supported.
+ * Failed translation returns the original response unchanged.
  */
 const rawArg = typeof $argument === "undefined" ? "" : $argument;
 function targetLanguage(value) {
@@ -14,9 +13,9 @@ function targetLanguage(value) {
   return s || "zh-Hans";
 }
 const TARGET = targetLanguage(rawArg);
-const MAX_CHARS = 100;
-const MAX_MS = 7000;
-const PAUSE_MS = 700;
+const MAX_CHARS = 180;
+const MAX_MS = 10000;
+const PAUSE_MS = 1000;
 const body = $response.body || "";
 
 function finish(value) { $done({ body: value || body }); }
@@ -30,14 +29,45 @@ function encode(s) {
     .replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 }
 function textOf(e) { return (e.segs || []).map(s=>s.utf8 || "").join("").replace(/\s+/g," ").trim(); }
+function splitAtPunctuation(text, pattern) {
+  const parts=[]; let from=0;
+  for(let i=0;i<text.length;i++) {
+    if(pattern.test(text[i]) && i-from>=65) {
+      parts.push(text.slice(from,i+1).trim()); from=i+1;
+      while(from<text.length && /\s/.test(text[from])) from++;
+    }
+  }
+  const tail=text.slice(from).trim(); if(tail) parts.push(tail);
+  return parts.length ? parts : [text];
+}
+function naturalRows(rows) {
+  const out=[];
+  for(const row of rows) {
+    const text=String(row.text||"").replace(/\s+/g," ").trim();
+    const sentences=text.match(/[^.!?]+[.!?]+["')\]]*|[^.!?]+$/g) || [text];
+    const parts=[];
+    for(const sentence of sentences) {
+      const clean=sentence.trim(); if(!clean) continue;
+      if(clean.length>MAX_CHARS) parts.push(...splitAtPunctuation(clean,/[，,;；:：]/));
+      else parts.push(clean);
+    }
+    const total=parts.reduce((n,p)=>n+p.length,0)||1;
+    let cursor=Number(row.start)||0, used=0;
+    parts.forEach((part,i)=>{
+      const fullDuration=Number(row.duration)||1800;
+      const duration=i===parts.length-1 ? Math.max(1,fullDuration-used) : Math.max(1,Math.round(fullDuration*part.length/total));
+      out.push({...row,text:part,start:cursor,duration}); cursor+=duration; used+=duration;
+    });
+  }
+  return out;
+}
 function groupsFrom(rows) {
   const out=[]; let cur=null;
   for (const row of rows) {
     const clean=row.text.replace(/\s+/g," ").trim(); if(!clean) continue;
     const start=Number(row.start)||0, end=start+(Number(row.duration)||1800);
     const gap=cur ? start-cur.end : 0;
-    const sentenceEnd=/[.!?]["')\]]*$/.test(cur?.text || "");
-    const overflow=cur && (cur.text.length+clean.length+1>MAX_CHARS || end-cur.start>MAX_MS || gap>PAUSE_MS || sentenceEnd);
+    const overflow=cur && (cur.text.length+clean.length+1>MAX_CHARS || end-cur.start>MAX_MS || gap>PAUSE_MS);
     if(overflow){out.push(cur);cur=null;}
     if(!cur) cur={start,end,text:clean,rows:[row]};
     else {cur.end=end;cur.text+=" "+clean;cur.rows.push(row);}
@@ -73,17 +103,19 @@ async function translateGroups(groups) {
 }
 async function runJson() {
   const data=JSON.parse(body); if(!Array.isArray(data.events)) return finish(body);
-  const rows=data.events.filter(e=>e && e.segs && textOf(e)).map(e=>({event:e,text:textOf(e),start:Number(e.tStartMs)||0,duration:Number(e.dDurationMs)||1800}));
+  const base=[];
+  data.events.forEach((e,index)=>{const text=e && e.segs ? textOf(e) : ""; if(text) base.push({event:e,sourceIndex:index,text,start:Number(e.tStartMs)||0,duration:Number(e.dDurationMs)||1800});});
+  const rows=naturalRows(base);
   if(!rows.length) return finish(body);
   const groups=await translateGroups(groupsFrom(rows));
   if(groups.some(g=>!g.translation)) return finish(body);
+  const captionIndices=new Set(rows.map(r=>r.sourceIndex)); const replacements=new Map();
   for(const g of groups){
     const original=g.rows.map(r=>r.text).join(" ");
-    const merged={...g.rows[0].event,tStartMs:g.start,dDurationMs:Math.max(500,g.end-g.start),segs:[{utf8:g.translation+"\n"+original}]};
-    g.rows[0].event.__ctxReplacement=merged;
-    for(let j=1;j<g.rows.length;j++) g.rows[j].event.__ctxDrop=true;
+    const merged={...g.rows[0].event,tStartMs:Math.round(g.start),dDurationMs:Math.max(500,Math.round(g.end-g.start)),segs:[{utf8:g.translation+"\n"+original}]};
+    const index=g.rows[0].sourceIndex; if(!replacements.has(index)) replacements.set(index,[]); replacements.get(index).push(merged);
   }
-  data.events=data.events.flatMap(e=>e && e.__ctxReplacement ? [e.__ctxReplacement] : e && e.__ctxDrop ? [] : [e]);
+  data.events=data.events.flatMap((e,index)=>replacements.has(index) ? replacements.get(index) : captionIndices.has(index) ? [] : [e]);
   return finish(JSON.stringify(data));
 }
 async function runXml() {
@@ -92,18 +124,22 @@ async function runXml() {
     if(/\ba=["']?1["']?/.test(m[1])) continue;
     const tm=m[1].match(/\bt="(\d+)"/), dm=m[1].match(/\bd="(\d+)"/);
     const t=decode(m[2]).replace(/<[^>]*>/g," ").replace(/\s+/g," ").trim();
-    if(tm && t) matches.push({start:+tm[1],duration:dm?+dm[1]:1800,text:t,attrs:m[1],raw:m[0]});
+    if(tm && t) matches.push({sourceIndex:matches.length,start:+tm[1],duration:dm?+dm[1]:1800,text:t,attrs:m[1],raw:m[0]});
   }
   if(!matches.length) return finish(body);
-  const groups=await translateGroups(groupsFrom(matches)); let result=body;
+  const rows=naturalRows(matches); const groups=await translateGroups(groupsFrom(rows));
   if(groups.some(g=>!g.translation)) return finish(body);
+  const replacements=new Map();
   for(const g of groups){
     const original=g.rows.map(r=>r.text).join(" ");
-    const attrs=g.rows[0].attrs.replace(/\bd="\d+"/,'d="'+Math.max(500,g.end-g.start)+'"');
+    const first=g.rows[0];
+    const attrs=first.attrs.replace(/\bt="\d+"/,'t="'+Math.round(g.start)+'"').replace(/\bd="\d+"/,'d="'+Math.max(500,Math.round(g.end-g.start))+'"');
     const caption=g.translation+"\n"+original;
-    result=result.replace(g.rows[0].raw,"<p"+attrs+">"+encode(caption)+"</p>");
-    for(let j=1;j<g.rows.length;j++) result=result.replace(g.rows[j].raw,"");
+    const xml="<p"+attrs+">"+encode(caption)+"</p>";
+    if(!replacements.has(first.sourceIndex)) replacements.set(first.sourceIndex,[]); replacements.get(first.sourceIndex).push(xml);
   }
+  let result=body;
+  for(let i=matches.length-1;i>=0;i--) result=result.replace(matches[i].raw,(replacements.get(i)||[]).join(""));
   return finish(result);
 }
 (async()=>{
