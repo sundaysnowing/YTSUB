@@ -16,10 +16,14 @@ function getKey(arg) {
   try { return decodeURIComponent(m[1]); } catch (_) { return m[1]; }
 }
 const API_KEY = getKey(rawArg);
+let debugStatus="entered";
 const MAX_GROUP_CHARS = 160;
 const MAX_GROUP_MS = 10000;
 const SENTENCE_GAP_MS = 950;
-function finish(value) { $done({ body: value || body }); }
+function finish(value) {
+  const originalHeaders=typeof $response!=="undefined" && $response.headers ? $response.headers : {};
+  $done({ body: value || body, headers: { ...originalHeaders, "X-YT-Context-Debug": debugStatus } });
+}
 function param(name) {
   const m = requestUrl.match(new RegExp("(?:[?&])" + name + "=([^&]*)", "i"));
   if (!m) return "";
@@ -74,24 +78,30 @@ function translateBatch(groups, offset) {
         // Loon builds may provide HTTPClient response data as either a string
         // or an already-decoded object. Accept both forms before validating.
         const payload=(data===undefined || data===null) && res ? res.body : data;
-        const parsed=typeof payload==="string" ? JSON.parse(payload) : payload;
-        const translated=(parsed.translations||[]).map(x=>String(x.text||"").trim());
-        if (translated.length!==groups.length || translated.some(x=>!x)) return reject(new Error("DeepL incomplete response"));
+        let parsed=payload;
+        if (typeof payload==="string") parsed=JSON.parse(payload);
+        else if (payload && typeof payload==="object" && !Array.isArray(payload) && !payload.translations) {
+          const textValue=typeof payload.toString==="function" ? payload.toString() : "";
+          if (textValue && textValue!=="[object Object]") parsed=JSON.parse(textValue);
+        }
+        const translated=(parsed && parsed.translations || []).map(x=>String(x.text||"").trim());
+        if (translated.length!==groups.length || translated.some(x=>!x)) return reject(new Error("DeepL incomplete response "+translated.length+"/"+groups.length));
         resolve(translated);
       } catch(e) { reject(e); }
     });
   });
 }
 async function translateGroups(groups) {
-  if (!API_KEY) return null;
+  if (!API_KEY) { debugStatus="missing-key"; return null; }
   const out=[];
   for (let i=0;i<groups.length;i+=30) {
     const batch=groups.slice(i,i+30);
     try {
       const translations=await translateBatch(batch,i);
       batch.forEach((g,j)=>out.push({...g,translation:translations[j]}));
-    } catch(e) { console.log("[YTDeepL] "+e.message); return null; }
+    } catch(e) { debugStatus="translation-failed:"+String(e.message||e).slice(0,80); console.log("[YTDeepL] "+e.message); return null; }
   }
+  debugStatus="translation-ok:"+out.length;
   return out;
 }
 function bilingual(group) {
