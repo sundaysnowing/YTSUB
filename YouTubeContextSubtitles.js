@@ -1,8 +1,9 @@
 /*
  * YouTube Context Subtitles
- * Splits complete auto-caption text on sentence/clause boundaries, then groups
- * nearby natural units before translation. JSON3 and XML timed text supported.
- * Failed translation returns the original response unchanged.
+ * Groups short adjacent timed-text cues before translation, then keeps each
+ * translation aligned to the combined caption interval. JSON3 and XML timed
+ * text are supported. If parsing or translation fails, the original response
+ * is returned unchanged.
  */
 const rawArg = typeof $argument === "undefined" ? "" : $argument;
 function targetLanguage(value) {
@@ -92,12 +93,33 @@ function translate(text) {
   });
 }
 async function translateGroups(groups) {
-  const out=[]; let i=0;
-  while(i<groups.length){
-    const batch=groups.slice(i,i+20);
-    const results=await Promise.all(batch.map(g=>translate(g.text).catch(()=>"")));
-    batch.forEach((g,n)=>out.push({...g,translation:results[n]}));
-    i+=batch.length;
+  // Translate multiple complete caption groups in one request. This reads the
+  // full timed-text response before making batches, while keeping the original
+  // cue/group boundaries with marker tokens for reconstruction.
+  const batches=[]; let batch=[], chars=0;
+  for(const group of groups){
+    const size=group.text.length+32;
+    if(batch.length && chars+size>2600){ batches.push(batch); batch=[]; chars=0; }
+    batch.push(group); chars+=size;
+  }
+  if(batch.length) batches.push(batch);
+  const out=[];
+  for(let b=0;b<batches.length;b++){
+    const current=batches[b];
+    const markers=current.map((_,i)=>"ZXQCAP"+String(b).padStart(3,"0")+"SEG"+String(i).padStart(3,"0")+"QXZ");
+    const prompt=current.map((g,i)=>markers[i]+" "+g.text).join("\n");
+    let translated="";
+    try { translated=await translate(prompt); } catch(_) { return groups.map(g=>({...g,translation:""})); }
+    const positions=markers.map(marker=>translated.indexOf(marker));
+    if(positions.some(p=>p<0) || positions.some((p,i)=>i>0 && p<=positions[i-1]))
+      return groups.map(g=>({...g,translation:""}));
+    for(let i=0;i<current.length;i++){
+      const from=positions[i]+markers[i].length;
+      const to=i+1<current.length?positions[i+1]:translated.length;
+      const value=translated.slice(from,to).replace(/^[:：\s\-–—]+/,"").trim();
+      if(!value) return groups.map(g=>({...g,translation:""}));
+      out.push({...current[i],translation:value});
+    }
   }
   return out;
 }
