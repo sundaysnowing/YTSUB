@@ -5,7 +5,15 @@
  * text are supported. If parsing or translation fails, the original response
  * is returned unchanged.
  */
-const TARGET = ($argument || "zh-Hans").trim() || "zh-Hans";
+const rawArg = typeof $argument === "undefined" ? "" : $argument;
+function targetLanguage(value) {
+  if (value && typeof value === "object") return String(value.tl || value.target || "zh-Hans");
+  const s=String(value || "").trim();
+  const m=s.match(/(?:^|&)tl=([^&]+)/i);
+  if(m) { try { return decodeURIComponent(m[1]); } catch(_) { return m[1]; } }
+  return s || "zh-Hans";
+}
+const TARGET = targetLanguage(rawArg);
 const MAX_CHARS = 110;
 const MAX_MS = 7500;
 const PAUSE_MS = 900;
@@ -88,9 +96,9 @@ async function runXml() {
   const groups=await translateGroups(groupsFrom(matches)); let result=body;
   for(const g of groups){
     const original=g.rows.map(r=>r.text).join(" ");
-    const attrs=g.rows[0].attrs.replace(/\bd="\d+"/,`d="${Math.max(500,g.end-g.start)}"`);
+    const attrs=g.rows[0].attrs.replace(/\bd="\d+"/,'d="'+Math.max(500,g.end-g.start)+'"');
     const caption=g.translation ? g.translation+"\n"+original : original;
-    result=result.replace(g.rows[0].raw,`<p${attrs}>${encode(caption)}</p>`);
+    result=result.replace(g.rows[0].raw,"<p"+attrs+">"+encode(caption)+"</p>");
     for(let j=1;j<g.rows.length;j++) result=result.replace(g.rows[j].raw,"");
   }
   return finish(result);
