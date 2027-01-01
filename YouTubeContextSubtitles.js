@@ -14,8 +14,8 @@ function targetLanguage(value) {
   return s || "zh-Hans";
 }
 const TARGET = targetLanguage(rawArg);
-const MAX_CHARS = 110;
-const MAX_MS = 7500;
+const MAX_CHARS = 240;
+const MAX_MS = 15000;
 const PAUSE_MS = 900;
 const body = $response.body || "";
 
@@ -50,6 +50,7 @@ function translate(text) {
     const timer=setTimeout(()=>reject(new Error("translate timeout")),12000);
     $httpClient.post({
       url:"https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl="+encodeURIComponent(TARGET)+"&dt=t",
+      node:"美国手动策略",
       headers:{"Content-Type":"application/x-www-form-urlencoded","User-Agent":"Mozilla/5.0"},
       body:"q="+encodeURIComponent(text)
     },(err,res,raw)=>{
@@ -63,7 +64,7 @@ function translate(text) {
 async function translateGroups(groups) {
   const out=[]; let i=0;
   while(i<groups.length){
-    const batch=groups.slice(i,i+3);
+    const batch=groups.slice(i,i+20);
     const results=await Promise.all(batch.map(g=>translate(g.text).catch(()=>"")));
     batch.forEach((g,n)=>out.push({...g,translation:results[n]}));
     i+=batch.length;
@@ -75,9 +76,10 @@ async function runJson() {
   const rows=data.events.filter(e=>e && e.segs && textOf(e)).map(e=>({event:e,text:textOf(e),start:Number(e.tStartMs)||0,duration:Number(e.dDurationMs)||1800}));
   if(!rows.length) return finish(body);
   const groups=await translateGroups(groupsFrom(rows));
+  if(groups.some(g=>!g.translation)) return finish(body);
   for(const g of groups){
     const original=g.rows.map(r=>r.text).join(" ");
-    const merged={...g.rows[0].event,tStartMs:g.start,dDurationMs:Math.max(500,g.end-g.start),segs:[{utf8:g.translation ? g.translation+"\n"+original : original}]};
+    const merged={...g.rows[0].event,tStartMs:g.start,dDurationMs:Math.max(500,g.end-g.start),segs:[{utf8:g.translation+"\n"+original}]};
     g.rows[0].event.__ctxReplacement=merged;
     for(let j=1;j<g.rows.length;j++) g.rows[j].event.__ctxDrop=true;
   }
@@ -94,10 +96,11 @@ async function runXml() {
   }
   if(!matches.length) return finish(body);
   const groups=await translateGroups(groupsFrom(matches)); let result=body;
+  if(groups.some(g=>!g.translation)) return finish(body);
   for(const g of groups){
     const original=g.rows.map(r=>r.text).join(" ");
     const attrs=g.rows[0].attrs.replace(/\bd="\d+"/,'d="'+Math.max(500,g.end-g.start)+'"');
-    const caption=g.translation ? g.translation+"\n"+original : original;
+    const caption=g.translation+"\n"+original;
     result=result.replace(g.rows[0].raw,"<p"+attrs+">"+encode(caption)+"</p>");
     for(let j=1;j<g.rows.length;j++) result=result.replace(g.rows[j].raw,"");
   }
