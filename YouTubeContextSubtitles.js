@@ -14,9 +14,9 @@ function targetLanguage(value) {
   return s || "zh-Hans";
 }
 const TARGET = targetLanguage(rawArg);
-const MAX_CHARS = 240;
-const MAX_MS = 15000;
-const PAUSE_MS = 900;
+const MAX_CHARS = 100;
+const MAX_MS = 7000;
+const PAUSE_MS = 700;
 const body = $response.body || "";
 
 function finish(value) { $done({ body: value || body }); }
