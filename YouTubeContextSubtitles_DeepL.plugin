@@ -1,0 +1,13 @@
+#!name=YouTube Context Bilingual Captions
+#!desc=Reads English auto captions as a whole, translates sentence groups with context, and shows Traditional Chinese with English.
+#!author=sundaysnowing
+#!loon_version=3.5.1
+
+[Argument]
+apiKey = input,"",type=string,tag=DeepL API Key,desc=Paste your DeepL API key here. It is stored in this Loon plugin setting and is not included in the public script.
+
+[Script]
+http-response ^https?:\/\/(www|m)\.youtube\.com\/api\/timedtext\? script-path=https://raw.githubusercontent.com/sundaysnowing/YTSUB/main/YouTubeContextSubtitles_DeepL.js,timeout=30,requires-body=true,tag=YT Context Bilingual Captions,argument=[{apiKey}]
+
+[MITM]
+hostname = www.youtube.com, m.youtube.com
