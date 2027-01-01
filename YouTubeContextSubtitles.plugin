@@ -1,11 +1,10 @@
-#!name=YouTube Auto Chinese Captions
-#!desc=Routes English auto-captions to YouTube's native Traditional Chinese translation track.
+#!name=YouTube Auto Bilingual Captions
+#!desc=Keeps YouTube English auto-captions and appends a Traditional Chinese translation in the response.
 #!author=sundaysnowing
-#!icon=https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/YouTube.png
 #!loon_version=3.5.1
 
 [Script]
-http-request ^https?:\/\/(www|m)\.youtube\.com\/api\/timedtext\? script-path=https://raw.githubusercontent.com/sundaysnowing/YTSUB/main/YouTubeAutoChineseRequest_v2.js,timeout=10,tag=YT Auto Chinese Captions
+http-response ^https?:\/\/(www|m)\.youtube\.com\/api\/timedtext\? script-path=https://raw.githubusercontent.com/sundaysnowing/YTSUB/main/YouTubeContextSubtitles_ResponseOnly.js,timeout=30,requires-body=true,tag=YT Auto Bilingual Captions
 
 [MITM]
 hostname = www.youtube.com, m.youtube.com
