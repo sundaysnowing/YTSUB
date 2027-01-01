@@ -21,8 +21,14 @@ const MAX_GROUP_CHARS = 160;
 const MAX_GROUP_MS = 10000;
 const SENTENCE_GAP_MS = 950;
 function finish(value) {
-  const originalHeaders=typeof $response!=="undefined" && $response.headers ? $response.headers : {};
-  $done({ body: value || body, headers: { ...originalHeaders, "X-YT-Context-Debug": debugStatus } });
+  let output=value || body;
+  // Temporary invisible XML marker lets us inspect the fallback reason in a
+  // Loon capture even though Loon strips custom diagnostic response headers.
+  if (typeof output==="string" && /<timedtext\b/i.test(output) && /<\/timedtext>/i.test(output)) {
+    const marker="<!--YTCTXDEBUG:"+String(debugStatus).replace(/[<>]/g,"")+"-->";
+    output=output.replace(/<\/timedtext>/i,marker+"</timedtext>");
+  }
+  $done({ body: output });
 }
 function param(name) {
   const m = requestUrl.match(new RegExp("(?:[?&])" + name + "=([^&]*)", "i"));
