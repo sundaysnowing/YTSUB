@@ -18,6 +18,7 @@ const MAX_CHARS = 180;
 const MAX_MS = 10000;
 const PAUSE_MS = 1000;
 const body = $response.body || "";
+let didRetry429 = false;
 
 function finish(value) { $done({ body: value || body }); }
 function decode(s) {
@@ -86,7 +87,12 @@ function translate(text) {
       body:"q="+encodeURIComponent(text)
     },(err,res,raw)=>{
       clearTimeout(timer);
-      if(err || !res || Number(res.status)<200 || Number(res.status)>=300) return reject(err || new Error("translate HTTP error"));
+      if(err || !res) return reject(err || new Error("translate HTTP error"));
+      if(Number(res.status)===429) {
+        const limited=new Error("translate rate limited"); limited.status=429;
+        return reject(limited);
+      }
+      if(Number(res.status)<200 || Number(res.status)>=300) return reject(new Error("translate HTTP error"));
       try { const data=JSON.parse(raw); resolve((data[0]||[]).map(x=>x&&x[0]||"").join("").trim()); }
       catch(e){reject(e);}
     });
@@ -109,7 +115,15 @@ async function translateGroups(groups) {
     const markers=current.map((_,i)=>"ZXQCAP"+String(b).padStart(3,"0")+"SEG"+String(i).padStart(3,"0")+"QXZ");
     const prompt=current.map((g,i)=>markers[i]+" "+g.text).join("\n");
     let translated="";
-    try { translated=await translate(prompt); } catch(_) { return groups.map(g=>({...g,translation:""})); }
+    try { translated=await translate(prompt); }
+    catch(error) {
+      if(error && error.status===429 && !didRetry429) {
+        didRetry429=true;
+        await new Promise(resolve=>setTimeout(resolve,6000));
+        try { translated=await translate(prompt); }
+        catch(_) { return groups.map(g=>({...g,translation:""})); }
+      } else return groups.map(g=>({...g,translation:""}));
+    }
     const positions=markers.map(marker=>translated.indexOf(marker));
     if(positions.some(p=>p<0) || positions.some((p,i)=>i>0 && p<=positions[i-1]))
       return groups.map(g=>({...g,translation:""}));
